@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Little Robot Sliding Puzzle</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Outfit', sans-serif;
+            background: radial-gradient(circle at center, #1a2e1a 0%, #0a140a 100%);
+            min-height: 100vh;
+            color: #e0e7e0;
+            overflow-x: hidden;
+            margin: 0;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        .tile-transition {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .tile-hover:hover {
+            transform: scale(0.98);
+            filter: brightness(1.2);
+        }
+
+        .grid-container {
+            user-select: none;
+            touch-action: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback } = React;
+
+        const DEFAULT_IMAGE = 'little_robot.png';
+
+        const App = () => {
+            const [image, setImage] = useState(DEFAULT_IMAGE);
+            const [gridSize, setGridSize] = useState(3);
+            const [tiles, setTiles] = useState([]);
+            const [moves, setMoves] = useState(0);
+            const [seconds, setSeconds] = useState(0);
+            const [isActive, setIsActive] = useState(false);
+            const [isSolved, setIsSolved] = useState(false);
+            const [showHint, setShowHint] = useState(false);
+
+            // Auto-initialize with default image
+            useEffect(() => {
+                if (image === DEFAULT_IMAGE) {
+                    initGame(DEFAULT_IMAGE, gridSize);
+                }
+            }, []);
+
+            useEffect(() => {
+                let interval = null;
+                if (isActive && !isSolved) {
+                    interval = setInterval(() => {
+                        setSeconds(prev => prev + 1);
+                    }, 1000);
+                } else {
+                    clearInterval(interval);
+                }
+                return () => clearInterval(interval);
+            }, [isActive, isSolved]);
+
+            const handleFileUpload = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        const imgUrl = event.target.result;
+                        setImage(imgUrl);
+                        initGame(imgUrl, gridSize);
+                    };
+                    reader.readAsDataURL(file);
+                }
+            };
+
+            const isSolvable = (tilesArr, size) => {
+                let inversions = 0;
+                const flatTiles = tilesArr.filter(t => t !== tilesArr.length - 1);
+                for (let i = 0; i < flatTiles.length; i++) {
+                    for (let j = i + 1; j < flatTiles.length; j++) {
+                        if (flatTiles[i] > flatTiles[j]) inversions++;
+                    }
+                }
+
+                if (size % 2 !== 0) {
+                    return inversions % 2 === 0;
+                } else {
+                    const emptyIndex = tilesArr.indexOf(tilesArr.length - 1);
+                    const emptyRowFromBottom = size - Math.floor(emptyIndex / size);
+                    return (emptyRowFromBottom % 2 === 0) ? (inversions % 2 !== 0) : (inversions % 2 === 0);
+                }
+            };
+
+            const isAlreadySolved = (currentTiles) => {
+                return currentTiles.every((tile, index) => tile === index);
+            };
+
+            const initGame = (imgUrl, size) => {
+                const totalTiles = size * size;
+                let newTiles;
+
+                let attempts = 0;
+                do {
+                    newTiles = Array.from({ length: totalTiles }, (_, i) => i);
+                    for (let i = newTiles.length - 1; i > 0; i--) {
+                        const j = Math.floor(Math.random() * (i + 1));
+                        [newTiles[i], newTiles[j]] = [newTiles[j], newTiles[i]];
+                    }
+                    attempts++;
+                } while ((!isSolvable(newTiles, size) || isAlreadySolved(newTiles)) && attempts < 100);
+
+                setTiles(newTiles);
+                setMoves(0);
+                setSeconds(0);
+                setIsActive(true);
+                setIsSolved(false);
+            };
+
+            const moveTile = (index) => {
+                if (isSolved || !isActive) return;
+
+                const emptyIndex = tiles.indexOf(tiles.length - 1);
+                const row = Math.floor(index / gridSize);
+                const col = index % gridSize;
+                const emptyRow = Math.floor(emptyIndex / gridSize);
+                const emptyCol = emptyIndex % gridSize;
+
+                const isAdjacent = (Math.abs(row - emptyRow) === 1 && col === emptyCol) ||
+                    (Math.abs(col - emptyCol) === 1 && row === emptyRow);
+
+                if (isAdjacent) {
+                    const newTiles = [...tiles];
+                    [newTiles[index], newTiles[emptyIndex]] = [newTiles[emptyIndex], newTiles[index]];
+                    setTiles(newTiles);
+                    setMoves(prev => prev + 1);
+
+                    if (isAlreadySolved(newTiles)) {
+                        setIsSolved(true);
+                        confetti({
+                            particleCount: 150,
+                            spread: 70,
+                            origin: { y: 0.6 },
+                            colors: ['#4ade80', '#22c55e', '#16a34a']
+                        });
+                    }
+                }
+            };
+
+            const formatTime = (sec) => {
+                const m = Math.floor(sec / 60);
+                const s = sec % 60;
+                return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+            };
+
+            return (
+                <div className="flex flex-col items-center justify-center p-4 min-h-screen">
+                    <header className="mb-8 text-center">
+                        <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-green-400 to-emerald-600 mb-2">
+                            Little Robot Puzzle
+                        </h1>
+                        <p className="text-gray-400 text-sm">이미지를 업로드하고 퍼즐을 맞춰보세요!</p>
+                    </header>
+
+                    {!image ? (
+                        <div className="glass p-12 rounded-3xl flex flex-col items-center justify-center border-dashed border-2 border-emerald-500/30 w-full max-w-md">
+                            <label className="cursor-pointer group flex flex-col items-center">
+                                <div className="w-20 h-20 bg-emerald-500/10 rounded-full flex items-center justify-center mb-4 group-hover:bg-emerald-500/20 transition-all">
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                    </svg>
+                                </div>
+                                <span className="text-emerald-400 font-medium">이미지 업로드 (Click or Drag)</span>
+                                <input type="file" className="hidden" onChange={handleFileUpload} accept="image/*" />
+                            </label>
+                        </div>
+                    ) : (
+                        <div className="w-full max-w-2xl flex flex-col items-center">
+                            <div className="flex gap-4 md:gap-8 mb-6 text-xl">
+                                <div className="glass px-6 py-2 rounded-full flex items-center gap-2">
+                                    <span className="text-emerald-400 font-semibold">{moves}</span>
+                                    <span className="text-gray-400 text-xs uppercase tracking-wider">Moves</span>
+                                </div>
+                                <div className="glass px-6 py-2 rounded-full flex items-center gap-2">
+                                    <span className="text-emerald-400 font-semibold">{formatTime(seconds)}</span>
+                                    <span className="text-gray-400 text-xs uppercase tracking-wider">Time</span>
+                                </div>
+                            </div>
+
+                            <div className="relative mb-8 group grid-container">
+                                <div
+                                    className="grid gap-1 bg-black/20 p-1 rounded-xl shadow-2xl overflow-hidden ring-1 ring-white/10"
+                                    style={{
+                                        gridTemplateColumns: `repeat(${gridSize}, 1fr)`,
+                                        width: 'min(90vw, 450px)',
+                                        height: 'min(90vw, 450px)'
+                                    }}
+                                >
+                                    {tiles.map((tileValue, index) => {
+                                        const isEmpty = tileValue === (gridSize * gridSize - 1);
+                                        const originalRow = Math.floor(tileValue / gridSize);
+                                        const originalCol = tileValue % gridSize;
+
+                                        return (
+                                            <div
+                                                key={index}
+                                                onClick={() => moveTile(index)}
+                                                className={`
+                                                    relative cursor-pointer tile-transition rounded-sm
+                                                    ${isEmpty ? 'bg-black/40' : 'tile-hover'}
+                                                `}
+                                                style={{
+                                                    backgroundImage: isEmpty ? 'none' : `url(${image})`,
+                                                    backgroundSize: `${gridSize * 100}% ${gridSize * 100}%`,
+                                                    backgroundPosition: `${(originalCol / (gridSize - 1)) * 100}% ${(originalRow / (gridSize - 1)) * 100}%`,
+                                                }}
+                                            >
+                                                {!isEmpty && (
+                                                    <div className="absolute top-1 left-2 text-[10px] text-white/20 select-none">
+                                                        {tileValue + 1}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {isSolved && (
+                                    <div className="absolute inset-0 bg-black/70 backdrop-blur-md rounded-xl flex flex-col items-center justify-center animate-in fade-in zoom-in duration-500 z-10">
+                                        <div className="scale-110 mb-2">✨</div>
+                                        <h2 className="text-4xl font-bold text-white mb-2">Complete!</h2>
+                                        <p className="text-emerald-400 mb-6 font-medium">{moves} Moves • {formatTime(seconds)}</p>
+                                        <button
+                                            onClick={() => initGame(image, gridSize)}
+                                            className="bg-emerald-500 hover:bg-emerald-600 text-white px-10 py-3 rounded-full font-bold transition-all transform hover:scale-105 shadow-lg shadow-emerald-500/20"
+                                        >
+                                            Play Again
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="flex flex-wrap justify-center gap-4">
+                                <div className="flex bg-black/30 p-1 rounded-xl glass ring-1 ring-white/5">
+                                    {[3, 4, 5].map(size => (
+                                        <button
+                                            key={size}
+                                            onClick={() => {
+                                                setGridSize(size);
+                                                initGame(image, size);
+                                            }}
+                                            className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all ${gridSize === size
+                                                ? 'bg-emerald-500 text-white shadow-lg'
+                                                : 'text-gray-400 hover:text-white'
+                                                }`}
+                                        >
+                                            {size}x{size}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <button
+                                    onMouseEnter={() => setShowHint(true)}
+                                    onMouseLeave={() => setShowHint(false)}
+                                    className="glass px-6 py-2 rounded-xl text-sm font-semibold text-emerald-400 hover:text-emerald-300 transition-all border border-emerald-500/20"
+                                >
+                                    Hint
+                                </button>
+
+                                <button
+                                    onClick={() => {
+                                        setImage(DEFAULT_IMAGE);
+                                        initGame(DEFAULT_IMAGE, gridSize);
+                                    }}
+                                    className="glass px-6 py-2 rounded-xl text-sm font-semibold text-gray-400 hover:text-emerald-400 transition-all border border-white/5"
+                                >
+                                    Default Robot
+                                </button>
+
+                                <button
+                                    onClick={() => setImage(null)}
+                                    className="glass px-6 py-2 rounded-xl text-sm font-semibold text-gray-400 hover:text-red-400 transition-all border border-white/5"
+                                >
+                                    New Image
+                                </button>
+                            </div>
+
+                            {showHint && (
+                                <div className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-50 p-6 glass rounded-3xl shadow-2xl pointer-events-none animate-in fade-in duration-200">
+                                    <img src={image} className="max-w-[80vw] md:max-w-[400px] rounded-2xl ring-1 ring-white/20" alt="Hint" />
+                                    <p className="text-center mt-4 text-emerald-400 font-semibold tracking-widest text-sm uppercase">Original Character</p>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
